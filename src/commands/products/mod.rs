@@ -74,6 +74,11 @@ pub enum ProductsCommand {
         #[command(subcommand)]
         command: TestModeCommand,
     },
+    /// Manage the signing secret of this app's own Stripe webhook.
+    StripeSecret {
+        #[command(subcommand)]
+        command: StripeSecretCommand,
+    },
     /// Configure a payment provider for this app.
     Integrations {
         #[command(subcommand)]
@@ -129,6 +134,25 @@ pub enum TestModeCommand {
     },
     /// Disable Stripe test mode.
     Disable { product_id: String },
+}
+
+#[derive(Subcommand)]
+pub enum StripeSecretCommand {
+    /// Store the signing secret, replacing the old one. Needs approval in your
+    /// browser.
+    ///
+    /// For selling with Payment Links: Stripe sends each sale to your Keylight
+    /// webhook address, signed with this secret. It is read from the
+    /// environment, never from a flag, and Keylight never shows it again. Your
+    /// workspace's Stripe connection and your other apps are not touched.
+    Set {
+        product_id: String,
+        /// Env var holding the signing secret (`whsec_...`).
+        #[arg(long, default_value = "KEYLIGHT_STRIPE_WEBHOOK_SECRET")]
+        webhook_secret_env: String,
+    },
+    /// Remove the signing secret. Needs approval in your browser.
+    Remove { product_id: String },
 }
 
 #[derive(Subcommand)]
@@ -198,6 +222,15 @@ pub fn run(ctx: &Context, deps: &Deps, cmd: ProductsCommand) -> Result<()> {
                 webhook_secret_env,
             } => test_mode_enable(ctx, deps, &product_id, &secret_key_env, &webhook_secret_env),
             TestModeCommand::Disable { product_id } => test_mode_disable(ctx, deps, &product_id),
+        },
+        ProductsCommand::StripeSecret { command } => match command {
+            StripeSecretCommand::Set {
+                product_id,
+                webhook_secret_env,
+            } => stripe_secret_set(ctx, deps, &product_id, &webhook_secret_env),
+            StripeSecretCommand::Remove { product_id } => {
+                stripe_secret_remove(ctx, deps, &product_id)
+            }
         },
         ProductsCommand::Integrations { command } => match command {
             ProductIntegrationsCommand::Set {
@@ -374,6 +407,53 @@ fn trial_set(ctx: &Context, deps: &Deps, product_id: &str, days: u32) -> Result<
         }
         println!();
         print_product(v);
+    });
+    Ok(())
+}
+
+fn stripe_secret_set(
+    ctx: &Context,
+    deps: &Deps,
+    product_id: &str,
+    webhook_secret_env: &str,
+) -> Result<()> {
+    let client = ctx.client(deps)?;
+    let secret = super::secret_from_env(webhook_secret_env)?;
+    let secret = secret.trim();
+    // An API key pasted by mistake must not leave the machine. Say what is
+    // wrong without repeating the value.
+    if !secret.starts_with("whsec_") {
+        return Err(crate::error::CliError::Config(format!(
+            "{webhook_secret_env} does not hold a signing secret: Stripe's start with whsec_"
+        )));
+    }
+    let body = serde_json::json!({ "webhookSecret": secret });
+    let value = run_gated(
+        ctx,
+        deps,
+        &client,
+        "POST",
+        &format!("/v1/products/{product_id}/stripe-webhook-secret"),
+        Some(&body),
+    )?;
+    emit(ctx.json, &value, |_| {
+        println!("Stripe signing secret stored for {product_id}.");
+    });
+    Ok(())
+}
+
+fn stripe_secret_remove(ctx: &Context, deps: &Deps, product_id: &str) -> Result<()> {
+    let client = ctx.client(deps)?;
+    let value = run_gated(
+        ctx,
+        deps,
+        &client,
+        "DELETE",
+        &format!("/v1/products/{product_id}/stripe-webhook-secret"),
+        None,
+    )?;
+    emit(ctx.json, &value, |_| {
+        println!("Stripe signing secret removed for {product_id}.");
     });
     Ok(())
 }
@@ -728,6 +808,91 @@ mod tests {
 
     /// Stripe secrets are read from the environment, never from argv — argv
     /// is visible in shell history and to other users via `ps`.
+    #[test]
+    fn stripe_secret_set_sends_the_trimmed_secret_from_the_environment() {
+        // SAFETY: uniquely named var, removed below.
+        unsafe { std::env::set_var("KL_TEST_SIGNING_A", " whsec_live\n") };
+        let t = transport(vec![resp(200, PRODUCT, None)]);
+        let o = RecordingOpener::new();
+        let d = deps(&t, &o);
+        let c = ctx(true);
+        stripe_secret_set(&c, &d, "my-app", "KL_TEST_SIGNING_A").unwrap();
+        cleanup(&c);
+        unsafe { std::env::remove_var("KL_TEST_SIGNING_A") };
+
+        let (method, url, body) = request_at(&t, 0);
+        assert_eq!(method, "POST");
+        assert!(
+            url.ends_with("/v1/products/my-app/stripe-webhook-secret"),
+            "got {url}"
+        );
+        assert_eq!(body.unwrap(), r#"{"webhookSecret":"whsec_live"}"#);
+    }
+
+    /// The likely mistake is exporting the API key instead. It must neither
+    /// be sent nor printed.
+    #[test]
+    fn stripe_secret_set_refuses_an_api_key_without_sending_or_showing_it() {
+        // SAFETY: uniquely named var, removed below.
+        unsafe { std::env::set_var("KL_TEST_SIGNING_B", "sk_live_oops") };
+        let t = transport(vec![]);
+        let o = RecordingOpener::new();
+        let d = deps(&t, &o);
+        let c = ctx(true);
+        let err = stripe_secret_set(&c, &d, "my-app", "KL_TEST_SIGNING_B").unwrap_err();
+        cleanup(&c);
+        unsafe { std::env::remove_var("KL_TEST_SIGNING_B") };
+
+        assert!(err.to_string().contains("whsec_"), "got: {err}");
+        assert!(!err.to_string().contains("oops"), "got: {err}");
+        assert!(t.requests.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn stripe_secret_set_walks_the_confirmation_flow() {
+        // SAFETY: uniquely named var, removed below.
+        unsafe { std::env::set_var("KL_TEST_SIGNING_C", "whsec_live") };
+        let t = transport(vec![
+            resp(202, PENDING, None),
+            resp(200, r#"{"status":"approved"}"#, Some(0)),
+            resp(200, PRODUCT, None),
+        ]);
+        let o = RecordingOpener::new();
+        let d = deps(&t, &o);
+        let c = ctx(true);
+        stripe_secret_set(&c, &d, "my-app", "KL_TEST_SIGNING_C").unwrap();
+        cleanup(&c);
+        unsafe { std::env::remove_var("KL_TEST_SIGNING_C") };
+
+        let reqs = t.requests.lock().unwrap();
+        assert_eq!(reqs.len(), 3);
+        assert_eq!(reqs[2].3, reqs[0].3, "the approved request is repeated");
+        assert!(
+            reqs[2]
+                .2
+                .iter()
+                .any(|(k, v)| k == crate::api::CONFIRMATION_HEADER && v == "c1")
+        );
+    }
+
+    #[test]
+    fn stripe_secret_remove_is_a_delete() {
+        let t = transport(vec![resp(200, PRODUCT, None)]);
+        let o = RecordingOpener::new();
+        let d = deps(&t, &o);
+        let c = ctx(true);
+        stripe_secret_remove(&c, &d, "my-app").unwrap();
+        cleanup(&c);
+
+        let (method, url, body) = request_at(&t, 0);
+        assert_eq!(method, "DELETE");
+        assert!(
+            url.ends_with("/v1/products/my-app/stripe-webhook-secret"),
+            "got {url}"
+        );
+        assert!(body.is_none());
+    }
+
     #[test]
     fn test_mode_enable_reads_both_secrets_from_the_environment() {
         // SAFETY: single-threaded within this test; the vars are uniquely

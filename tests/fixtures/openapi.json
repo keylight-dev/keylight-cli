@@ -236,6 +236,158 @@
         }
       }
     },
+    "/v1/products/{productId}/stripe-webhook-secret": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ProductId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Set the app's Stripe signing secret",
+        "description": "Stores the signing secret (`whsec_...`) of the app's own Stripe webhook, for selling with Payment Links. Replaces the one that was there. It does not touch the workspace's Stripe connection or other apps, and it is never returned. Confirm-gated. Requires the `danger` scope in addition to `products:write`. See the confirmation gate in the API description.",
+        "operationId": "setProductStripeWebhookSecret",
+        "x-required-scopes": [
+          "products:write",
+          "danger"
+        ],
+        "x-confirm-gated": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ConfirmationHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "webhookSecret"
+                ],
+                "properties": {
+                  "webhookSecret": {
+                    "type": "string",
+                    "pattern": "^whsec_"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signing secret stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "product",
+                    "stripeWebhookSecretSet"
+                  ],
+                  "properties": {
+                    "product": {
+                      "$ref": "#/components/schemas/Product"
+                    },
+                    "stripeWebhookSecretSet": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "$ref": "#/components/responses/PendingConfirmation"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Remove the app's Stripe signing secret",
+        "description": "Sales that reach Keylight only through this webhook stop creating licenses. Confirm-gated. Requires the `danger` scope in addition to `products:write`. See the confirmation gate in the API description.",
+        "operationId": "removeProductStripeWebhookSecret",
+        "x-required-scopes": [
+          "products:write",
+          "danger"
+        ],
+        "x-confirm-gated": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ConfirmationHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signing secret removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "product",
+                    "stripeWebhookSecretSet"
+                  ],
+                  "properties": {
+                    "product": {
+                      "$ref": "#/components/schemas/Product"
+                    },
+                    "stripeWebhookSecretSet": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "$ref": "#/components/responses/PendingConfirmation"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/v1/products/{productId}/free-tier": {
       "parameters": [ { "$ref": "#/components/parameters/ProductId" } ],
       "post": {
