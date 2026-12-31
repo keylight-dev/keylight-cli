@@ -191,6 +191,16 @@ export KEYLIGHT_STRIPE_TEST_WEBHOOK_SECRET=whsec_...
 keylight products test-mode enable my-app
 ```
 
+Selling with Payment Links and your own Stripe webhook? Give Keylight that webhook's signing
+secret. It needs browser approval, and it doesn't touch your workspace's Stripe connection or
+your other apps:
+
+```bash
+export KEYLIGHT_STRIPE_WEBHOOK_SECRET=whsec_...
+keylight products stripe-secret set my-app
+keylight products stripe-secret remove my-app
+```
+
 ### products key-types
 
 ```bash

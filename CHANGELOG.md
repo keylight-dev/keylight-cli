@@ -10,6 +10,14 @@ against.
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-31
+
+### Added
+- `keylight products stripe-secret set <app>` and `remove <app>`: store or
+  remove the signing secret of an app's own Stripe webhook, for selling with
+  Payment Links. The secret is read from `KEYLIGHT_STRIPE_WEBHOOK_SECRET`.
+  Needs browser approval, and a server release that has the new route.
+
 ## [0.2.4] - 2026-11-09
 
 ### Added

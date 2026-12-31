@@ -43,6 +43,16 @@ pub const COVERED: &[(&str, &str, &str)] = &[
     ),
     (
         "POST",
+        "/v1/products/{productId}/stripe-webhook-secret",
+        "products stripe-secret set",
+    ),
+    (
+        "DELETE",
+        "/v1/products/{productId}/stripe-webhook-secret",
+        "products stripe-secret remove",
+    ),
+    (
+        "POST",
         "/v1/products/{productId}/integrations/{provider}",
         "products integrations set",
     ),
