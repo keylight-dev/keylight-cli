@@ -10,6 +10,10 @@ against.
 
 ## [Unreleased]
 
+### Added
+- `keylight products delete <app>`: delete an app that has never issued a
+  license. Needs browser approval, and a server release that has the new route.
+
 ## [0.2.6] - 2027-01-01
 
 ### Added

@@ -59,6 +59,12 @@ pub enum ProductsCommand {
         #[arg(long)]
         purchase_url: Option<String>,
     },
+    /// Delete an app that has never issued a license. Needs approval in your
+    /// browser.
+    Delete {
+        /// The app's id.
+        product_id: String,
+    },
     /// Turn the free tier on or off. Needs approval in your browser.
     FreeTier {
         #[command(subcommand)]
@@ -205,6 +211,7 @@ pub fn run(ctx: &Context, deps: &Deps, cmd: ProductsCommand) -> Result<()> {
             support_email,
             purchase_url,
         } => update(ctx, deps, &product_id, support_email, purchase_url),
+        ProductsCommand::Delete { product_id } => delete(ctx, deps, &product_id),
         ProductsCommand::FreeTier { command } => match command {
             FreeTierCommand::Set {
                 product_id,
@@ -350,6 +357,26 @@ fn update(
         Some(&body),
     )?;
     emit(ctx.json, &value, print_product);
+    Ok(())
+}
+
+fn delete(ctx: &Context, deps: &Deps, product_id: &str) -> Result<()> {
+    let client = ctx.client(deps)?;
+    let value = run_gated(
+        ctx,
+        deps,
+        &client,
+        "DELETE",
+        &format!("/v1/products/{product_id}"),
+        None,
+    )?;
+    emit(ctx.json, &value, |v| {
+        println!("Deleted {product_id}.");
+        // What is left to do by hand in Stripe.
+        for warning in v["warnings"].as_array().into_iter().flatten() {
+            println!("{}", output::cell(Some(warning)));
+        }
+    });
     Ok(())
 }
 
@@ -873,6 +900,33 @@ mod tests {
                 .iter()
                 .any(|(k, v)| k == crate::api::CONFIRMATION_HEADER && v == "c1")
         );
+    }
+
+    /// Confirm-gated server-side: the retry after the approval must reach the
+    /// same app.
+    #[test]
+    fn delete_waits_for_the_approval_and_retries_the_same_app() {
+        let pending = r#"{"confirmation":{"id":"conf1","status":"pending","approveUrl":"https://app.keylight.dev/c/conf1","expiresInSeconds":600}}"#;
+        let t = transport(vec![
+            resp(202, pending, None),
+            resp(200, r#"{"status":"approved"}"#, Some(0)),
+            resp(200, r#"{"deleted":true,"warnings":[]}"#, None),
+        ]);
+        let o = RecordingOpener::new();
+        let d = deps(&t, &o);
+        let c = ctx(true);
+        let command = ProductsCommand::Delete {
+            product_id: "my-app".into(),
+        };
+        run(&c, &d, command).unwrap();
+        cleanup(&c);
+
+        for i in [0, 2] {
+            let (method, url, body) = request_at(&t, i);
+            assert_eq!(method, "DELETE");
+            assert!(url.ends_with("/v1/products/my-app"), "got {url}");
+            assert!(body.is_none());
+        }
     }
 
     #[test]

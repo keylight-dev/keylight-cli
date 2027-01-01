@@ -167,6 +167,73 @@
           "405": { "$ref": "#/components/responses/MethodNotAllowed" },
           "429": { "$ref": "#/components/responses/RateLimited" }
         }
+      },
+      "delete": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Delete app",
+        "description": "Confirm-gated. Requires the `danger` scope in addition to `products:write`. The server refuses (`409`) an app that has ever issued a license. `warnings` lists what is left to do by hand in Stripe. See the confirmation gate in the API description.",
+        "operationId": "deleteProduct",
+        "x-required-scopes": [
+          "products:write",
+          "danger"
+        ],
+        "x-confirm-gated": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ConfirmationHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "App deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "deleted",
+                    "warnings"
+                  ],
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "$ref": "#/components/responses/PendingConfirmation"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
       }
     },
     "/v1/products/{productId}/trial-duration": {
