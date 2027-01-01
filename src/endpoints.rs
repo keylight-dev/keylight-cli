@@ -21,6 +21,7 @@ pub const COVERED: &[(&str, &str, &str)] = &[
     ("POST", "/v1/products", "products create"),
     ("GET", "/v1/products/{productId}", "products get"),
     ("PATCH", "/v1/products/{productId}", "products update"),
+    ("DELETE", "/v1/products/{productId}", "products delete"),
     (
         "POST",
         "/v1/products/{productId}/free-tier",
