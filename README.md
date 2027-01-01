@@ -211,13 +211,19 @@ keylight products key-types update pro --product my-app --activation-limit 5
 keylight products key-types delete pro --product my-app     # needs browser approval
 keylight products key-types verify-prices --product my-app
 keylight products key-types update pro --product my-app --per-seat    # needs browser approval
+keylight products key-types update pro --product my-app --metadata-fulfillment
 keylight products key-types set-price pro --product my-app \
   --price-in-cents 900 --currency usd                       # needs browser approval
 ```
 
 `--per-seat` is the dashboard's "Sell in multiples" (Per seat): buyers choose a quantity at
 checkout. It works on `create` and `update`; `--no-per-seat` on `update` turns it off. A `create`
-or `update` without these flags needs no approval.
+or `update` without these two flags needs no approval.
+
+`--metadata-fulfillment` creates a key when a paid Stripe checkout names this key type in its
+metadata (`product_id` and `key_type_id`). Turn it on for each key type you sell with a Payment
+Link: without it, or a linked price, the sale is paid but no key is made. It works on `create` and
+`update`; `--no-metadata-fulfillment` on `update` turns it off.
 
 `--price-in-cents` is the amount in the currency's smallest unit (900 is 9.00 USD), minimum 50.
 `set-price` is the same operation as Save prices on the dashboard: it creates or replaces the

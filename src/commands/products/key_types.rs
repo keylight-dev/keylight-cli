@@ -40,6 +40,10 @@ pub enum KeyTypesCommand {
         /// checkout. Needs approval in your browser.
         #[arg(long)]
         per_seat: bool,
+        /// Create a key for a paid Stripe checkout that names this key type
+        /// in its metadata. Needed for Payment Links.
+        #[arg(long)]
+        metadata_fulfillment: bool,
     },
     /// Change a key type.
     Update {
@@ -63,6 +67,13 @@ pub enum KeyTypesCommand {
         /// Turn off Sell in multiples. Needs approval in your browser.
         #[arg(long)]
         no_per_seat: bool,
+        /// Create a key for a paid Stripe checkout that names this key type
+        /// in its metadata. Needed for Payment Links.
+        #[arg(long, conflicts_with = "no_metadata_fulfillment")]
+        metadata_fulfillment: bool,
+        /// Stop creating keys from checkout metadata.
+        #[arg(long)]
+        no_metadata_fulfillment: bool,
     },
     /// Set a key type's price. Needs approval in your browser.
     ///
@@ -104,6 +115,15 @@ fn duration_value(days: Option<u32>) -> Option<serde_json::Value> {
     }
 }
 
+/// A `--x` / `--no-x` pair. Neither flag means "leave it as it is".
+fn on_off(on: bool, off: bool) -> Option<serde_json::Value> {
+    match (on, off) {
+        (true, _) => Some(true.into()),
+        (false, true) => Some(false.into()),
+        (false, false) => None,
+    }
+}
+
 pub fn run(ctx: &Context, deps: &Deps, cmd: KeyTypesCommand) -> Result<()> {
     match cmd {
         KeyTypesCommand::List { product } => list(ctx, deps, &product),
@@ -115,6 +135,7 @@ pub fn run(ctx: &Context, deps: &Deps, cmd: KeyTypesCommand) -> Result<()> {
             duration_days,
             entitlements,
             per_seat,
+            metadata_fulfillment,
         } => {
             let body = json_body(vec![
                 ("keyTypeId", key_type_id.map(Into::into)),
@@ -123,6 +144,10 @@ pub fn run(ctx: &Context, deps: &Deps, cmd: KeyTypesCommand) -> Result<()> {
                 ("durationDays", duration_value(duration_days)),
                 ("entitlements", entitlements.map(Into::into)),
                 ("scalesWithQuantity", per_seat.then_some(true.into())),
+                (
+                    "metadataFulfillment",
+                    metadata_fulfillment.then_some(true.into()),
+                ),
             ]);
             write(
                 ctx,
@@ -141,26 +166,27 @@ pub fn run(ctx: &Context, deps: &Deps, cmd: KeyTypesCommand) -> Result<()> {
             entitlements,
             per_seat,
             no_per_seat,
+            metadata_fulfillment,
+            no_metadata_fulfillment,
         } => {
             // Neither flag leaves the setting out of the request: sending it is
             // what makes the server ask for approval.
-            let scales = match (per_seat, no_per_seat) {
-                (true, _) => Some(true.into()),
-                (false, true) => Some(false.into()),
-                (false, false) => None,
-            };
+            let scales = on_off(per_seat, no_per_seat);
+            let metadata = on_off(metadata_fulfillment, no_metadata_fulfillment);
             let body = json_body(vec![
                 ("displayName", display_name.map(Into::into)),
                 ("activationLimit", activation_limit.map(Into::into)),
                 ("durationDays", duration_value(duration_days)),
                 ("entitlements", entitlements.map(Into::into)),
                 ("scalesWithQuantity", scales),
+                ("metadataFulfillment", metadata),
             ]);
             if body.as_object().map(|o| o.is_empty()).unwrap_or(true) {
                 return Err(CliError::Config(
                     "nothing to update; pass at least one of --display-name, \
                      --activation-limit, --duration-days, --entitlement, \
-                     --per-seat, --no-per-seat"
+                     --per-seat, --no-per-seat, --metadata-fulfillment, \
+                     --no-metadata-fulfillment"
                         .into(),
                 ));
             }
@@ -347,6 +373,9 @@ fn write(
         if let Some(scales) = k.get("scalesWithQuantity") {
             rows.push(("Per seat", output::cell(Some(scales))));
         }
+        if let Some(metadata) = k.get("metadataFulfillment") {
+            rows.push(("Metadata fulfillment", output::cell(Some(metadata))));
+        }
         output::kv(&rows);
     });
     Ok(())
@@ -442,6 +471,7 @@ mod tests {
                 duration_days: Some(0),
                 entitlements: Some(vec!["sync".into()]),
                 per_seat: false,
+                metadata_fulfillment: false,
             },
         );
 
@@ -479,6 +509,8 @@ mod tests {
                 entitlements: None,
                 per_seat: false,
                 no_per_seat: false,
+                metadata_fulfillment: false,
+                no_metadata_fulfillment: false,
             },
         );
 
@@ -511,6 +543,8 @@ mod tests {
                 entitlements: None,
                 per_seat: false,
                 no_per_seat: false,
+                metadata_fulfillment: false,
+                no_metadata_fulfillment: false,
             },
         )
         .unwrap_err();
@@ -639,6 +673,7 @@ mod tests {
                 duration_days: None,
                 entitlements: None,
                 per_seat: true,
+                metadata_fulfillment: false,
             },
         );
         let (_, _, body) = request_at(&t, 0);
@@ -662,6 +697,8 @@ mod tests {
                     entitlements: None,
                     per_seat: flag_on,
                     no_per_seat: !flag_on,
+                    metadata_fulfillment: false,
+                    no_metadata_fulfillment: false,
                 },
             );
             let (method, url, body) = request_at(&t, 0);
@@ -673,6 +710,40 @@ mod tests {
             let sent: serde_json::Value = serde_json::from_str(&body.unwrap()).unwrap();
             assert_eq!(sent, serde_json::json!({ "scalesWithQuantity": expected }));
             assert_retried_with_confirmation(&t, "/v1/products/my-app/key-types/pro");
+        }
+    }
+
+    /// On its own it must be sent, and only it: the server treats every field
+    /// present as a change, and per-seat would ask for approval.
+    #[test]
+    fn update_can_turn_metadata_fulfillment_on_and_off() {
+        for flag_on in [true, false] {
+            let t = transport(vec![resp(200, r#"{"updated":{"keyTypeId":"pro"}}"#, None)]);
+            run_cmd(
+                &t,
+                KeyTypesCommand::Update {
+                    key_type_id: "pro".into(),
+                    product: "my-app".into(),
+                    display_name: None,
+                    activation_limit: None,
+                    duration_days: None,
+                    entitlements: None,
+                    per_seat: false,
+                    no_per_seat: false,
+                    metadata_fulfillment: flag_on,
+                    no_metadata_fulfillment: !flag_on,
+                },
+            );
+            let (method, url, body) = request_at(&t, 0);
+            assert_eq!(method, "PATCH");
+            assert!(
+                url.ends_with("/v1/products/my-app/key-types/pro"),
+                "got {url}"
+            );
+            assert_eq!(
+                body.unwrap(),
+                format!(r#"{{"metadataFulfillment":{flag_on}}}"#)
+            );
         }
     }
 
@@ -692,6 +763,8 @@ mod tests {
                 entitlements: None,
                 per_seat: true,
                 no_per_seat: false,
+                metadata_fulfillment: false,
+                no_metadata_fulfillment: false,
             },
         );
         assert_eq!(t.requests.lock().unwrap().len(), 1);
