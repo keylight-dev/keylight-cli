@@ -10,6 +10,14 @@ against.
 
 ## [Unreleased]
 
+## [0.2.6] - 2027-01-01
+
+### Added
+- `--metadata-fulfillment` on `products key-types create` and `update`, and
+  `--no-metadata-fulfillment` on `update`: create a key for a paid Stripe
+  checkout that names the key type in its metadata, as Payment Links do. Needs a
+  server release that accepts it.
+
 ## [0.2.5] - 2026-12-31
 
 ### Added
